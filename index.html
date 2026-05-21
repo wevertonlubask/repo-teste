@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vision Analytics · Classificador de Imagens</title>
+<meta name="description" content="Dashboard de inferência de visão computacional sobre modelo Teachable Machine.">
+
+<!-- Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<!-- ML runtime -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+
+<!-- Charts -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+
+<style>
+:root{
+  --bg:#0A0E14;
+  --bg-2:#0d121b;
+  --surface:#121925;
+  --surface-2:#162031;
+  --surface-3:#1b2740;
+  --line:rgba(255,255,255,.07);
+  --line-strong:rgba(255,255,255,.13);
+  --text:#E9EEF6;
+  --muted:#8a97ab;
+  --muted-2:#5f6c80;
+  --accent:#FFB020;
+  --accent-soft:rgba(255,176,32,.14);
+  --cyan:#38BDF8;
+  --green:#34D399;
+  --rose:#FB7185;
+  --violet:#A78BFA;
+  --radius:18px;
+  --radius-sm:12px;
+  --shadow:0 24px 60px -20px rgba(0,0,0,.7);
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+  --sans:'Manrope',system-ui,sans-serif;
+  --display:'Archivo',system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body{
+  font-family:var(--sans);
+  background:var(--bg);
+  color:var(--text);
+  min-height:100vh;
+  line-height:1.5;
+  overflow-x:hidden;
+}
+/* atmosphere */
+body::before{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(900px 500px at 78% -8%, rgba(255,176,32,.10), transparent 60%),
+    radial-gradient(800px 600px at 5% 0%, rgba(56,189,248,.08), transparent 55%),
+    radial-gradient(700px 700px at 100% 100%, rgba(167,139,250,.07), transparent 60%);
+}
+body::after{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.04;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.wrap{position:relative;z-index:1;max-width:1480px;margin:0 auto;padding:28px clamp(16px,3vw,40px) 60px}
+
+/* ───── Header ───── */
+header.topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:20px;
+  flex-wrap:wrap;
+  padding:18px 22px;margin-bottom:26px;
+  background:linear-gradient(180deg,var(--surface),var(--bg-2));
+  border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);
+}
+.brand{display:flex;align-items:center;gap:15px}
+.logo{
+  width:46px;height:46px;border-radius:13px;display:grid;place-items:center;
+  background:linear-gradient(145deg,var(--accent),#ff7a18);
+  box-shadow:0 8px 22px -6px rgba(255,176,32,.55), inset 0 1px 0 rgba(255,255,255,.4);
+  flex-shrink:0;
+}
+.logo svg{width:25px;height:25px;color:#1a1206}
+.brand h1{
+  font-family:var(--display);font-weight:800;font-size:20px;letter-spacing:-.4px;line-height:1.1;
+}
+.brand .sub{font-size:12px;color:var(--muted);font-weight:500;letter-spacing:.3px}
+.brand .sub b{color:var(--accent)}
+.topbar-right{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.model-chip{
+  display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px;
+  color:var(--muted);background:var(--bg);border:1px solid var(--line);
+  padding:8px 12px;border-radius:10px;
+}
+.model-chip .k{color:var(--muted-2)}
+.model-chip .v{color:var(--text)}
+.status{
+  display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;
+  padding:9px 15px;border-radius:11px;border:1px solid var(--line-strong);
+  background:var(--bg);transition:.3s;
+}
+.status .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.status.loading{color:var(--cyan);border-color:rgba(56,189,248,.4)}
+.status.loading .dot{background:var(--cyan);animation:pulse 1.1s ease-in-out infinite}
+.status.ready{color:var(--green);border-color:rgba(52,211,153,.4)}
+.status.ready .dot{background:var(--green);box-shadow:0 0 0 0 rgba(52,211,153,.5);animation:ring 2s infinite}
+.status.error{color:var(--rose);border-color:rgba(251,113,133,.4)}
+.status.error .dot{background:var(--rose)}
+@keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(52,211,153,.5)}70%{box-shadow:0 0 0 7px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+
+/* ───── Layout ───── */
+.dashboard{display:grid;grid-template-columns:390px 1fr;gap:22px;align-items:start}
+.col-left{display:flex;flex-direction:column;gap:22px;position:sticky;top:24px}
+.col-right{display:flex;flex-direction:column;gap:22px;min-width:0}
+
+.card{
+  background:linear-gradient(180deg,var(--surface),var(--bg-2));
+  border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);overflow:hidden;
+}
+.card-head{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:16px 20px;border-bottom:1px solid var(--line);
+}
+.card-head h2{
+  font-family:var(--display);font-size:13px;font-weight:700;letter-spacing:1.2px;
+  text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:9px;
+}
+.card-head h2 .bar{width:3px;height:14px;border-radius:2px;background:var(--accent)}
+.card-head .tag{font-family:var(--mono);font-size:11px;color:var(--muted-2)}
+.card-body{padding:20px}
+
+/* ───── Dropzone ───── */
+.dropzone{
+  position:relative;border:1.5px dashed var(--line-strong);border-radius:var(--radius-sm);
+  padding:30px 20px;text-align:center;cursor:pointer;transition:.22s;
+  background:radial-gradient(120% 120% at 50% 0%, rgba(255,176,32,.04), transparent 70%);
+}
+.dropzone:hover{border-color:rgba(255,176,32,.5);background:rgba(255,176,32,.04)}
+.dropzone.drag{border-color:var(--accent);background:var(--accent-soft);transform:scale(1.01)}
+.dz-icon{width:52px;height:52px;margin:0 auto 14px;border-radius:14px;display:grid;place-items:center;
+  background:var(--accent-soft);color:var(--accent);border:1px solid rgba(255,176,32,.25)}
+.dz-icon svg{width:26px;height:26px}
+.dropzone p{font-size:14px;font-weight:600}
+.dropzone p.hint{font-size:12px;color:var(--muted);font-weight:500;margin-top:5px}
+.dropzone .formats{margin-top:14px;font-family:var(--mono);font-size:10.5px;color:var(--muted-2);letter-spacing:.5px}
+#fileInput{display:none}
+
+/* preview */
+.preview{margin-top:16px;display:none}
+.preview.show{display:block;animation:fade .4s ease}
+.preview-frame{
+  position:relative;border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--line-strong);
+  background:#000;aspect-ratio:4/3;
+}
+.preview-frame img{width:100%;height:100%;object-fit:contain;display:block}
+.preview-frame .scan{position:absolute;inset:0;display:none}
+.preview-frame.analyzing .scan{display:block}
+.preview-frame .scan::before{
+  content:"";position:absolute;left:0;right:0;height:34%;
+  background:linear-gradient(180deg,transparent,rgba(255,176,32,.28),transparent);
+  animation:scan 1.3s ease-in-out infinite;
+}
+@keyframes scan{0%{top:-34%}100%{top:100%}}
+.preview-meta{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-family:var(--mono);font-size:11px;color:var(--muted)}
+
+.btn-row{display:flex;gap:10px;margin-top:16px}
+.btn{
+  flex:1;display:flex;align-items:center;justify-content:center;gap:8px;
+  font-family:var(--sans);font-weight:700;font-size:14px;cursor:pointer;
+  padding:13px 16px;border-radius:12px;border:1px solid transparent;transition:.18s;
+}
+.btn svg{width:17px;height:17px}
+.btn-primary{background:linear-gradient(145deg,var(--accent),#ff8a1e);color:#1a1206;box-shadow:0 10px 24px -10px rgba(255,176,32,.7)}
+.btn-primary:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 14px 30px -10px rgba(255,176,32,.8)}
+.btn-primary:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
+.btn-ghost{flex:0 0 auto;background:var(--bg);border-color:var(--line-strong);color:var(--text)}
+.btn-ghost:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.btn-ghost:disabled{opacity:.35;cursor:not-allowed}
+
+.alert{margin-top:14px;padding:11px 14px;border-radius:11px;font-size:13px;font-weight:600;display:none;align-items:center;gap:9px}
+.alert.show{display:flex;animation:fade .3s}
+.alert.err{background:rgba(251,113,133,.12);color:#ffb3bf;border:1px solid rgba(251,113,133,.3)}
+
+/* ───── KPI ───── */
+.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.kpi{
+  background:linear-gradient(180deg,var(--surface),var(--bg-2));
+  border:1px solid var(--line);border-radius:var(--radius);padding:18px 18px 16px;
+  position:relative;overflow:hidden;transition:.2s;
+}
+.kpi::before{content:"";position:absolute;top:0;left:0;width:100%;height:3px;background:var(--accent);opacity:.0;transition:.3s}
+.kpi:hover{transform:translateY(-2px);border-color:var(--line-strong)}
+.kpi:hover::before{opacity:.8}
+.kpi .label{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:700;display:flex;align-items:center;gap:7px}
+.kpi .label .ic{width:15px;height:15px;color:var(--accent);opacity:.8}
+.kpi .value{font-family:var(--display);font-weight:800;font-size:30px;line-height:1.05;margin-top:12px;letter-spacing:-.5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi .value.mono{font-family:var(--mono);font-weight:700}
+.kpi .delta{font-size:11.5px;color:var(--muted);margin-top:5px;font-weight:600;display:flex;align-items:center;gap:6px}
+.kpi .delta .swatch{width:9px;height:9px;border-radius:3px;flex-shrink:0;background:var(--accent)}
+.kpi.accent .value{color:var(--accent)}
+
+/* ───── Charts ───── */
+.chart-card .card-body{height:340px;position:relative}
+.charts-2{display:grid;grid-template-columns:1.05fr 1fr;gap:22px}
+.donut-wrap{position:relative;height:300px;display:grid;place-items:center}
+.donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+.donut-center .pct{font-family:var(--display);font-weight:900;font-size:42px;letter-spacing:-1px;line-height:1}
+.donut-center .lab{font-size:11px;text-transform:uppercase;letter-spacing:1.5px;color:var(--muted);font-weight:700;margin-top:6px}
+.donut-center .conf-badge{margin-top:10px;font-size:11px;font-weight:700;padding:4px 11px;border-radius:20px;font-family:var(--mono)}
+.conf-high{background:rgba(52,211,153,.15);color:var(--green)}
+.conf-med{background:rgba(255,176,32,.15);color:var(--accent)}
+.conf-low{background:rgba(251,113,133,.15);color:var(--rose)}
+
+/* ───── History ───── */
+.hist-list{display:flex;flex-direction:column;gap:9px;max-height:260px;overflow-y:auto;padding-right:4px}
+.hist-list::-webkit-scrollbar{width:6px}
+.hist-list::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:3px}
+.hist-item{display:flex;align-items:center;gap:13px;padding:10px;border-radius:12px;background:var(--bg);border:1px solid var(--line);transition:.16s;animation:fade .35s}
+.hist-item:hover{border-color:var(--line-strong);transform:translateX(2px)}
+.hist-item .thumb{width:46px;height:46px;border-radius:9px;object-fit:cover;flex-shrink:0;background:#000;border:1px solid var(--line-strong)}
+.hist-item .meta{flex:1;min-width:0}
+.hist-item .meta .cls{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hist-item .meta .time{font-family:var(--mono);font-size:10.5px;color:var(--muted-2);margin-top:2px}
+.hist-item .pct{font-family:var(--mono);font-weight:700;font-size:15px;flex-shrink:0}
+
+/* empty states */
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:12px;text-align:center;color:var(--muted-2)}
+.empty svg{width:46px;height:46px;opacity:.4}
+.empty p{font-size:13px;font-weight:600;color:var(--muted)}
+.empty span{font-size:12px}
+
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.reveal{animation:fade .5s ease both}
+
+footer{margin-top:34px;text-align:center;font-size:12px;color:var(--muted-2);font-family:var(--mono)}
+footer b{color:var(--muted)}
+
+/* responsive */
+@media(max-width:1080px){
+  .dashboard{grid-template-columns:1fr}
+  .col-left{position:static}
+  .kpi-grid{grid-template-columns:repeat(2,1fr)}
+  .charts-2{grid-template-columns:1fr}
+}
+@media(max-width:520px){
+  .kpi-grid{grid-template-columns:1fr 1fr;gap:12px}
+  .kpi .value{font-size:24px}
+  .brand h1{font-size:17px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- HEADER -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Vision Analytics</h1>
+        <div class="sub">Inferência de imagem · <b>TensorFlow.js</b> + Teachable Machine</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="model-chip">
+        <span class="k">model</span><span class="v" id="modelId">0le_JzTd9</span>
+      </div>
+      <div class="status loading" id="status" role="status">
+        <span class="dot"></span><span id="statusText">Carregando modelo…</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- DASHBOARD -->
+  <div class="dashboard">
+
+    <!-- LEFT -->
+    <div class="col-left">
+      <div class="card">
+        <div class="card-head">
+          <h2><span class="bar"></span>Entrada</h2>
+          <span class="tag">upload · paste · drop</span>
+        </div>
+        <div class="card-body">
+          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Enviar imagem">
+            <div class="dz-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <p>Arraste uma imagem aqui</p>
+            <p class="hint">ou clique para selecionar · Ctrl/Cmd + V para colar</p>
+            <div class="formats">JPG · PNG · WEBP · GIF</div>
+          </div>
+          <input type="file" id="fileInput" accept="image/*">
+
+          <div class="preview" id="preview">
+            <div class="preview-frame" id="previewFrame">
+              <img id="previewImg" alt="Imagem em análise">
+              <div class="scan"></div>
+            </div>
+            <div class="preview-meta">
+              <span id="fileName">—</span>
+              <span id="fileDims">—</span>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-primary" id="analyzeBtn" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              Analisar
+            </button>
+            <button class="btn btn-ghost" id="exportBtn" disabled title="Exportar resultado (JSON)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </button>
+          </div>
+          <div class="alert err" id="alert"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT -->
+    <div class="col-right">
+
+      <!-- KPI -->
+      <div class="kpi-grid">
+        <div class="kpi accent">
+          <div class="label"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>Classe predominante</div>
+          <div class="value" id="kpiClass">—</div>
+          <div class="delta"><span class="swatch" id="kpiClassSwatch"></span><span id="kpiClassRank">aguardando análise</span></div>
+        </div>
+        <div class="kpi">
+          <div class="label"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Confiança</div>
+          <div class="value mono" id="kpiConf">—</div>
+          <div class="delta" id="kpiConfLabel">nível de certeza do modelo</div>
+        </div>
+        <div class="kpi">
+          <div class="label"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Latência</div>
+          <div class="value mono" id="kpiLatency">—</div>
+          <div class="delta">tempo de inferência</div>
+        </div>
+        <div class="kpi">
+          <div class="label"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="8"/><rect x="12" y="6" width="3" height="12"/><rect x="17" y="13" width="3" height="5"/></svg>Análises</div>
+          <div class="value mono" id="kpiCount">0</div>
+          <div class="delta">imagens nesta sessão</div>
+        </div>
+      </div>
+
+      <!-- BAR CHART -->
+      <div class="card chart-card">
+        <div class="card-head">
+          <h2><span class="bar"></span>Distribuição de probabilidades</h2>
+          <span class="tag" id="barTag">por classe</span>
+        </div>
+        <div class="card-body">
+          <div class="empty" id="barEmpty">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="9" width="3" height="9"/><rect x="12" y="5" width="3" height="13"/><rect x="17" y="12" width="3" height="6"/></svg>
+            <p>Nenhuma inferência executada</p>
+            <span>Envie uma imagem e clique em Analisar</span>
+          </div>
+          <canvas id="barChart" style="display:none"></canvas>
+        </div>
+      </div>
+
+      <!-- DONUT + HISTORY -->
+      <div class="charts-2">
+        <div class="card">
+          <div class="card-head"><h2><span class="bar"></span>Confiança da predição</h2><span class="tag">top-1</span></div>
+          <div class="card-body">
+            <div class="donut-wrap">
+              <canvas id="donutChart"></canvas>
+              <div class="donut-center" id="donutCenter" style="display:none">
+                <div class="pct" id="donutPct">0%</div>
+                <div class="lab">confiança</div>
+                <div class="conf-badge conf-low" id="confBadge">—</div>
+              </div>
+              <div class="empty" id="donutEmpty">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
+                <p>Sem dados</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2><span class="bar"></span>Histórico</h2><span class="tag" id="histTag">sessão</span></div>
+          <div class="card-body">
+            <div class="hist-list" id="histList">
+              <div class="empty" style="height:200px">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><polyline points="12 7 12 12 15 15"/></svg>
+                <p>Histórico vazio</p>
+                <span>As análises aparecerão aqui</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <footer>Vision Analytics · pipeline client-side · <b>nenhuma imagem sai do seu navegador</b></footer>
+</div>
+
+<script>
+"use strict";
+/* ───────────────────────── Configuração ───────────────────────── */
+const MODEL_BASE = "https://teachablemachine.withgoogle.com/models/0le_JzTd9/";
+const PALETTE = ["#FFB020","#38BDF8","#A78BFA","#34D399","#FB7185","#22D3EE","#F472B6","#FBBF24","#818CF8","#4ADE80","#FB923C","#2DD4BF"];
+const MAX_HISTORY = 14;
+
+/* ───────────────────────── Estado ───────────────────────── */
+const state = {
+  model: null,
+  classes: [],
+  currentFile: null,
+  currentImg: null,
+  lastResult: null,
+  history: [],
+  busy: false,
+};
+
+/* ───────────────────────── DOM ───────────────────────── */
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status"), statusText = $("statusText");
+const dropzone = $("dropzone"), fileInput = $("fileInput");
+const preview = $("preview"), previewImg = $("previewImg"), previewFrame = $("previewFrame");
+const fileName = $("fileName"), fileDims = $("fileDims");
+const analyzeBtn = $("analyzeBtn"), exportBtn = $("exportBtn"), alertEl = $("alert");
+const kpiClass = $("kpiClass"), kpiClassSwatch = $("kpiClassSwatch"), kpiClassRank = $("kpiClassRank");
+const kpiConf = $("kpiConf"), kpiConfLabel = $("kpiConfLabel"), kpiLatency = $("kpiLatency"), kpiCount = $("kpiCount");
+const barEmpty = $("barEmpty"), barCanvas = $("barChart");
+const donutCenter = $("donutCenter"), donutEmpty = $("donutEmpty"), donutPct = $("donutPct"), confBadge = $("confBadge");
+const histList = $("histList"), barTag = $("barTag");
+
+let barChart = null, donutChart = null;
+
+/* ───────────────────────── Helpers ───────────────────────── */
+const pct = (x) => (x * 100).toFixed(1) + "%";
+const setStatus = (cls, txt) => { statusEl.className = "status " + cls; statusText.textContent = txt; };
+const showAlert = (msg) => { alertEl.textContent = msg; alertEl.classList.add("show"); };
+const hideAlert = () => alertEl.classList.remove("show");
+const confTier = (p) => p >= 0.75 ? {k:"high",t:"Alta certeza"} : p >= 0.45 ? {k:"med",t:"Certeza moderada"} : {k:"low",t:"Baixa certeza"};
+
+/* ───────────────────────── Inicialização do modelo ───────────────────────── */
+async function initModel(){
+  try{
+    setStatus("loading","Carregando modelo…");
+    const model = await tmImage.load(MODEL_BASE + "model.json", MODEL_BASE + "metadata.json");
+    state.model = model;
+    state.classes = model.getClassLabels ? model.getClassLabels() : [];
+    setStatus("ready", `Modelo pronto · ${state.classes.length} classes`);
+    barTag.textContent = `${state.classes.length} classes`;
+    if(state.currentImg) analyzeBtn.disabled = false;
+  }catch(err){
+    console.error(err);
+    setStatus("error","Falha ao carregar modelo");
+    showAlert("Não foi possível carregar o modelo. Verifique a conexão e o link do Teachable Machine.");
+  }
+}
+
+/* ───────────────────────── Upload / Preview ───────────────────────── */
+function handleFile(file){
+  hideAlert();
+  if(!file || !file.type.startsWith("image/")){
+    showAlert("Formato inválido. Envie um arquivo de imagem.");
+    return;
+  }
+  state.currentFile = file;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const dataUrl = e.target.result;
+    const img = new Image();
+    img.onload = () => {
+      state.currentImg = img;
+      previewImg.src = dataUrl;
+      preview.classList.add("show");
+      fileName.textContent = file.name.length > 26 ? file.name.slice(0,23)+"…" : file.name;
+      fileDims.textContent = `${img.naturalWidth}×${img.naturalHeight}px · ${(file.size/1024).toFixed(0)} KB`;
+      analyzeBtn.disabled = !state.model || state.busy;
+    };
+    img.onerror = () => showAlert("Não foi possível ler a imagem.");
+    img.src = dataUrl;
+  };
+  reader.readAsDataURL(file);
+}
+
+dropzone.addEventListener("click", () => fileInput.click());
+dropzone.addEventListener("keydown", (e) => { if(e.key==="Enter"||e.key===" "){e.preventDefault();fileInput.click();} });
+fileInput.addEventListener("change", (e) => { if(e.target.files[0]) handleFile(e.target.files[0]); });
+
+["dragenter","dragover"].forEach(ev => dropzone.addEventListener(ev, (e)=>{e.preventDefault();dropzone.classList.add("drag");}));
+["dragleave","drop"].forEach(ev => dropzone.addEventListener(ev, (e)=>{e.preventDefault();dropzone.classList.remove("drag");}));
+dropzone.addEventListener("drop", (e)=>{ const f=e.dataTransfer.files[0]; if(f) handleFile(f); });
+
+window.addEventListener("paste", (e)=>{
+  const item = [...(e.clipboardData?.items||[])].find(i=>i.type.startsWith("image/"));
+  if(item) handleFile(item.getAsFile());
+});
+
+/* ───────────────────────── Inferência ───────────────────────── */
+async function analyze(){
+  if(!state.model){ showAlert("O modelo ainda não foi carregado."); return; }
+  if(!state.currentImg){ showAlert("Envie uma imagem primeiro."); return; }
+
+  state.busy = true; analyzeBtn.disabled = true; exportBtn.disabled = true;
+  previewFrame.classList.add("analyzing"); hideAlert();
+  setStatus("loading","Executando inferência…");
+
+  try{
+    const t0 = performance.now();
+    const raw = await state.model.predict(state.currentImg);
+    const latency = performance.now() - t0;
+
+    const preds = raw.map((p,i)=>({className:p.className, probability:p.probability, color:PALETTE[i%PALETTE.length]}))
+                     .sort((a,b)=>b.probability-a.probability);
+
+    state.lastResult = { file: state.currentFile?.name||"imagem", latency, predictions: preds, at: new Date().toISOString() };
+    renderResults(preds, latency, previewImg.src);
+    setStatus("ready", `Modelo pronto · ${state.classes.length} classes`);
+    exportBtn.disabled = false;
+  }catch(err){
+    console.error(err);
+    setStatus("error","Erro na inferência");
+    showAlert("Ocorreu um erro durante a análise da imagem.");
+  }finally{
+    state.busy = false; analyzeBtn.disabled = false;
+    previewFrame.classList.remove("analyzing");
+  }
+}
+analyzeBtn.addEventListener("click", analyze);
+
+/* ───────────────────────── Render ───────────────────────── */
+function renderResults(preds, latency, thumb){
+  const top = preds[0];
+  const tier = confTier(top.probability);
+
+  /* KPIs */
+  kpiClass.textContent = top.className;
+  kpiClass.style.color = top.color;
+  kpiClassSwatch.style.background = top.color;
+  kpiClassRank.textContent = `top-1 de ${preds.length} classes`;
+  kpiConf.textContent = pct(top.probability);
+  kpiConfLabel.textContent = tier.t;
+  kpiLatency.textContent = latency.toFixed(0) + " ms";
+  kpiCount.textContent = state.history.length + 1;
+
+  renderBar(preds);
+  renderDonut(top, tier);
+  pushHistory(top, thumb);
+}
+
+function renderBar(preds){
+  barEmpty.style.display = "none";
+  barCanvas.style.display = "block";
+  const labels = preds.map(p=>p.className);
+  const data = preds.map(p=>+(p.probability*100).toFixed(2));
+  const colors = preds.map(p=>p.color);
+
+  if(barChart) barChart.destroy();
+  barChart = new Chart(barCanvas, {
+    type:"bar",
+    data:{ labels, datasets:[{ data, backgroundColor:colors.map(c=>c+"E6"), hoverBackgroundColor:colors,
+      borderRadius:7, borderSkipped:false, barThickness:"flex", maxBarThickness:34 }] },
+    options:{
+      indexAxis:"y", responsive:true, maintainAspectRatio:false,
+      layout:{padding:{right:46,left:4}},
+      animation:{duration:750, easing:"easeOutQuart"},
+      plugins:{
+        legend:{display:false},
+        tooltip:{backgroundColor:"#0A0E14", borderColor:"rgba(255,255,255,.12)", borderWidth:1, padding:11,
+          titleColor:"#E9EEF6", bodyColor:"#8a97ab", cornerRadius:9,
+          callbacks:{ label:(c)=>"  "+c.parsed.x.toFixed(2)+"%" }},
+        datalabels:{ anchor:"end", align:"end", color:"#E9EEF6",
+          font:{family:"JetBrains Mono", weight:"700", size:12},
+          formatter:(v)=>v.toFixed(1)+"%" }
+      },
+      scales:{
+        x:{ min:0, max:100, grid:{color:"rgba(255,255,255,.05)"}, border:{display:false},
+            ticks:{color:"#5f6c80", font:{family:"JetBrains Mono", size:11}, callback:(v)=>v+"%"} },
+        y:{ grid:{display:false}, border:{display:false},
+            ticks:{color:"#E9EEF6", font:{family:"Manrope", weight:"600", size:13}} }
+      }
+    },
+    plugins:[ChartDataLabels]
+  });
+}
+
+function renderDonut(top, tier){
+  donutEmpty.style.display = "none";
+  donutCenter.style.display = "flex";
+  const p = +(top.probability*100).toFixed(1);
+  donutPct.textContent = p + "%";
+  donutPct.style.color = top.color;
+  confBadge.textContent = tier.t;
+  confBadge.className = "conf-badge conf-" + tier.k;
+
+  const cfg = {
+    type:"doughnut",
+    data:{ datasets:[{ data:[p, 100-p],
+      backgroundColor:[top.color, "rgba(255,255,255,.06)"],
+      borderColor:"transparent", borderWidth:0, circumference:360, cutout:"76%" }] },
+    options:{ responsive:true, maintainAspectRatio:false, animation:{animateRotate:true,duration:850},
+      plugins:{ legend:{display:false}, tooltip:{enabled:false}, datalabels:{display:false} } }
+  };
+  if(donutChart) donutChart.destroy();
+  donutChart = new Chart($("donutChart"), cfg);
+}
+
+function pushHistory(top, thumb){
+  state.history.unshift({ cls:top.className, conf:top.probability, color:top.color, thumb,
+    time:new Date().toLocaleTimeString("pt-BR") });
+  if(state.history.length > MAX_HISTORY) state.history.pop();
+  kpiCount.textContent = state.history.length;
+
+  histList.innerHTML = state.history.map(h=>`
+    <div class="hist-item">
+      <img class="thumb" src="${h.thumb}" alt="">
+      <div class="meta">
+        <div class="cls" style="color:${h.color}">${h.cls}</div>
+        <div class="time">${h.time}</div>
+      </div>
+      <div class="pct" style="color:${h.color}">${pct(h.conf)}</div>
+    </div>`).join("");
+}
+
+/* ───────────────────────── Export ───────────────────────── */
+exportBtn.addEventListener("click", ()=>{
+  if(!state.lastResult) return;
+  const blob = new Blob([JSON.stringify(state.lastResult,null,2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `inferencia_${Date.now()}.json`; a.click();
+  URL.revokeObjectURL(url);
+});
+
+/* ───────────────────────── Boot ───────────────────────── */
+window.addEventListener("DOMContentLoaded", initModel);
+</script>
+</body>
+</html>
